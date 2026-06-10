@@ -69,11 +69,19 @@ if (( seconds <= 0 )); then
   exit 1
 fi
 
-# Eager --continue: snapshot the most-recent session now so a session started
-# in this cwd during the sleep window can't shadow the one we meant to resume.
 # Project dir encoding mirrors Claude Code: cwd with `/` and `.` → `-`.
-if [[ -z $session_id ]]; then
-  project_dir="$HOME/.claude/projects/${PWD//[\/.]/-}"
+project_dir="$HOME/.claude/projects/${PWD//[\/.]/-}"
+
+if [[ -n $session_id ]]; then
+  # Hard error, not a warning: claude --resume only finds sessions for the
+  # current project dir, so a missing file here means certain failure at wake.
+  if [[ ! -f "$project_dir/$session_id.jsonl" ]]; then
+    echo "$prog: session not found: $project_dir/$session_id.jsonl" >&2
+    exit 1
+  fi
+else
+  # Eager --continue: snapshot the most-recent session now so a session started
+  # in this cwd during the sleep window can't shadow the one we meant to resume.
   # Newest UUID-named session wins; skip any stray non-UUID .jsonl another
   # tool may have dropped — a bad id here would only surface at wake time.
   # Process substitution keeps set -e quiet when the dir is missing/empty.

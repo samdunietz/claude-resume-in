@@ -155,6 +155,15 @@ touch -t 202601020000 "$proj_dir/stray-tool-output.jsonl"
 out=$(HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go 2>&1) || true
 assert_contains "--resume $uuid" "$out" "newest UUID resumed, newer stray skipped"
 
+# Explicit UUID must exist at scheduling time — a typo'd id would otherwise
+# fail hours later at wake.
+assert_rejects "explicit nonexistent UUID" "session not found" \
+  env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" \
+  ./claude-resume-in 1s 22222222-2222-2222-2222-222222222222 go
+
+out=$(HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s "$uuid" go 2>&1) || true
+assert_contains "--resume $uuid" "$out" "explicit existing UUID accepted"
+
 rm -rf "$fake_home"
 
 rm -rf "$stub_dir" "$nc_log"
