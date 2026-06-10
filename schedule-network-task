@@ -4,7 +4,7 @@ parse_duration() {
   local input=$1 total=0
   # Plain integer = seconds.
   if [[ $input =~ ^[0-9]+$ ]]; then
-    echo "$input"; return
+    echo "$((10#$input))"; return
   fi
   # Strict structural match: <N>d<N>h<N>m<N>s in order, each piece optional,
   # at least one piece required. Rejects junk like "1xyz" or "30m1h".
@@ -12,10 +12,11 @@ parse_duration() {
      || [[ -z $input ]]; then
     echo "0"; return
   fi
-  [[ $input =~ ([0-9]+)[dD] ]] && total=$((total + BASH_REMATCH[1] * 86400))
-  [[ $input =~ ([0-9]+)[hH] ]] && total=$((total + BASH_REMATCH[1] * 3600))
-  [[ $input =~ ([0-9]+)[mM] ]] && total=$((total + BASH_REMATCH[1] * 60))
-  [[ $input =~ ([0-9]+)[sS] ]] && total=$((total + BASH_REMATCH[1]))
+  # 10# forces base-10: leading zeros (08, 09) would otherwise parse as octal.
+  [[ $input =~ ([0-9]+)[dD] ]] && total=$((total + 10#${BASH_REMATCH[1]} * 86400))
+  [[ $input =~ ([0-9]+)[hH] ]] && total=$((total + 10#${BASH_REMATCH[1]} * 3600))
+  [[ $input =~ ([0-9]+)[mM] ]] && total=$((total + 10#${BASH_REMATCH[1]} * 60))
+  [[ $input =~ ([0-9]+)[sS] ]] && total=$((total + 10#${BASH_REMATCH[1]}))
   echo "$total"
 }
 
@@ -128,7 +129,7 @@ fi
 host=${host_port%:*}
 port=${host_port##*:}
 if [[ -z $host || -z $port || $host == "$host_port" || ! $port =~ ^[0-9]+$ ]] \
-   || (( port < 1 || port > 65535 )); then
+   || (( 10#$port < 1 || 10#$port > 65535 )); then
   echo "$prog: invalid host:port: $host_port" >&2
   exit 1
 fi

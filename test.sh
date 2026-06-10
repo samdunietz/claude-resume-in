@@ -68,6 +68,10 @@ assert_eq 0       "$(parse_duration 0s)"          "all-zero pieces → 0 (caller
 assert_eq 0       "$(parse_duration xyz)"         "garbage → 0"
 assert_eq 0       "$(parse_duration 1xyz)"        "trailing garbage → 0"
 assert_eq 0       "$(parse_duration 30m1h)"       "out of order → 0"
+assert_eq 8       "$(parse_duration 08s)"         "08s → 8 (leading zero, not octal)"
+assert_eq 540     "$(parse_duration 09m)"         "09m → 540"
+assert_eq 10      "$(parse_duration 010)"         "plain 010 → 10 (not octal)"
+assert_eq 115200  "$(parse_duration 1d08h)"       "compound 1d08h → 115200"
 
 say
 say "human_duration:"
@@ -115,6 +119,17 @@ out=$(NC_LOG=$nc_log PATH="$stub_dir:$PATH" ./schedule-network-task 1s echo gate
 assert_contains "gating on 1.1.1.1:443" "$out"             "default gate appears in diagnostic"
 assert_contains "gated"                  "$out"             "command exec'd after gate"
 assert_contains "1.1.1.1 443"            "$(cat "$nc_log")" "nc called with default target"
+
+# Leading-zero port: 08 is valid port 8. Pre-fix, the range check read it as
+# octal — the check was silently skipped with a bash error on stderr, so the
+# load-bearing assertion is that no "value too great" error appears.
+out=$(NC_LOG=$nc_log PATH="$stub_dir:$PATH" ./schedule-network-task --gate x:08 1s echo gated 2>&1) || true
+assert_contains "gated" "$out" "leading-zero port accepted (08 → 8)"
+if [[ $out == *"value too great"* ]]; then
+  printf '  FAIL: octal crash in port range check\n'; fail=1
+else
+  say "  ok: no octal crash in port range check"
+fi
 
 rm -rf "$stub_dir" "$nc_log"
 
