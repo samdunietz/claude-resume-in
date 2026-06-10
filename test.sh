@@ -117,6 +117,7 @@ chmod +x "$stub_dir/nc"
 out=$(NC_LOG=$nc_log PATH="$stub_dir:$PATH" ./schedule-network-task 1s echo gated 2>&1) || true
 
 assert_contains "gating on 1.1.1.1:443" "$out"             "default gate appears in diagnostic"
+assert_contains "Will run: echo gated at" "$out"            "diagnostic uses single space before 'at'"
 assert_contains "gated"                  "$out"             "command exec'd after gate"
 assert_contains "1.1.1.1 443"            "$(cat "$nc_log")" "nc called with default target"
 

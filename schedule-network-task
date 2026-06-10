@@ -145,9 +145,8 @@ target=$(( now + seconds ))
 target_str=$(date -r "$target" "+%a %Y-%m-%d %H:%M:%S")
 human=$(human_duration "$seconds")
 
-printf 'Will run: '
-printf '%q ' "$@"
-printf 'at %s (in %s), gating on %s\n' "$target_str" "$human" "$host_port"
+printf -v cmd_str '%q ' "$@"
+printf 'Will run: %s at %s (in %s), gating on %s\n' "${cmd_str% }" "$target_str" "$human" "$host_port"
 echo "Sleeping. Don't close this window — or run inside tmux for safety."
 echo
 
