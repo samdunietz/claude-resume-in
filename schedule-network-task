@@ -43,9 +43,15 @@ wait_until() {
   while :; do
     remaining=$(( target - $(date +%s) ))
     (( remaining <= 0 )) && break
+    # Live countdown, tty only — piped/captured output must stay clean.
+    # %-25s pads over leftovers as the string shrinks (e.g. 1h1m1s → 59s).
+    [[ -t 1 ]] && printf '\r%-25s' "wakes in $(human_duration "$remaining")"
     (( remaining > 60 )) && remaining=60
     sleep "$remaining"
   done
+  # Erase the countdown so the next message starts on a clean line.
+  [[ -t 1 ]] && printf '\r%-25s\r' ''
+  return 0
 }
 
 # Wait for network — if we just woke from sleep on wifi that hasn't

@@ -189,6 +189,11 @@ else
 fi
 
 say
+say "wait_until: countdown is tty-only (non-tty stdout stays empty):"
+out=$(wait_until "$(( $(date +%s) + 1 ))")
+assert_eq "" "$out" "no countdown bytes in captured output"
+
+say
 if (( fail )); then
   echo "FAILED"
   exit 1
