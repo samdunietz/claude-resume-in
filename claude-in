@@ -2,6 +2,7 @@
 set -euo pipefail
 
 prog=${BASH_SOURCE[0]##*/}
+gate=api.anthropic.com:443
 
 # Resolve sibling schedule-network-task through any symlink install.
 script_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
@@ -30,13 +31,9 @@ fi
 duration_str=$1
 prompt=$2
 
-seconds=$(parse_duration "$duration_str")
-if (( seconds <= 0 )); then
-  echo "$prog: invalid duration: $duration_str" >&2
-  exit 1
-fi
+seconds=$(duration_or_die "$prog" "$duration_str")
 
 echo "Starting fresh session."
 echo "Prompt: $prompt"
 
-exec "$script_dir/schedule-network-task" --gate api.anthropic.com:443 "$seconds" claude -- "$prompt"
+exec "$script_dir/schedule-network-task" --gate "$gate" "$seconds" claude -- "$prompt"

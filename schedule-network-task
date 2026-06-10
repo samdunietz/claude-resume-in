@@ -20,6 +20,19 @@ parse_duration() {
   echo "$total"
 }
 
+# Parse-and-validate: echoes seconds, or "<prog>: invalid duration: …" to
+# stderr with status 1. Call as a bare assignment — seconds=$(duration_or_die
+# prog dur) — so set -e aborts the caller; wrapping in if/|| swallows the failure.
+duration_or_die() {
+  local prog=$1 input=$2 seconds
+  seconds=$(parse_duration "$input")
+  if (( seconds <= 0 )); then
+    echo "$prog: invalid duration: $input" >&2
+    return 1
+  fi
+  echo "$seconds"
+}
+
 human_duration() {
   local seconds=$1
   local d=$(( seconds / 86400 ))
@@ -126,11 +139,7 @@ elif ! command -v -- "$1" >/dev/null 2>&1; then
   exit 1
 fi
 
-seconds=$(parse_duration "$duration_str")
-if (( seconds <= 0 )); then
-  echo "$prog: invalid duration: $duration_str" >&2
-  exit 1
-fi
+seconds=$(duration_or_die "$prog" "$duration_str")
 
 host=${host_port%:*}
 port=${host_port##*:}

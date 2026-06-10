@@ -86,6 +86,12 @@ assert_eq "1m30s"    "$(human_duration 90)"    "90 → 1m30s (skip h, d)"
 assert_eq "1h1m1s"   "$(human_duration 3661)"  "3661 → 1h1m1s (skip d)"
 
 say
+say "duration_or_die:"
+assert_eq 16200 "$(duration_or_die t 4h30m)" "valid input echoes seconds"
+assert_rejects "garbage input" "t: invalid duration: xyz" duration_or_die t xyz
+assert_rejects "zero duration" "invalid duration"         duration_or_die t 0
+
+say
 say "schedule-network-task input validation:"
 assert_rejects "no args (Usage)"         "Usage:"             ./schedule-network-task
 assert_rejects "duration only"           "missing command"    ./schedule-network-task 1s
@@ -100,6 +106,7 @@ assert_rejects "port too large"          "invalid host:port"  ./schedule-network
 assert_rejects "no colon in --gate"      "invalid host:port"  ./schedule-network-task --gate "xyz"  1s echo x
 assert_rejects "command not found"       "command not found"  ./schedule-network-task 1s nonexistent_cmd_xyz
 assert_rejects "invalid duration"        "invalid duration"   ./schedule-network-task --gate x:443 xyz echo x
+assert_rejects "claude-in invalid duration" "invalid duration" ./claude-in xyz p
 
 say
 say "schedule-network-task default gate (1.1.1.1:443) when host:port omitted:"
@@ -148,6 +155,8 @@ chmod +x "$stub_dir/claude"
 touch "$proj_dir/stray-tool-output.jsonl"
 assert_rejects "non-UUID .jsonl only" "no prior session" \
   env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go
+assert_rejects "bad duration surfaces before session resolution" "invalid duration" \
+  env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in xyz go
 
 # Mixed dir: a newer stray file must not shadow the older real session.
 uuid=11111111-1111-1111-1111-111111111111

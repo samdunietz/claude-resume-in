@@ -2,6 +2,7 @@
 set -euo pipefail
 
 prog=${BASH_SOURCE[0]##*/}
+gate=api.anthropic.com:443
 
 # Resolve sibling schedule-network-task through any symlink install.
 script_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
@@ -63,11 +64,7 @@ fi
 # Validate duration before any side-effecting work below (e.g. session
 # auto-resolution), so a bad duration surfaces as "invalid duration" rather
 # than getting masked by "no prior session" in an empty cwd.
-seconds=$(parse_duration "$duration_str")
-if (( seconds <= 0 )); then
-  echo "$prog: invalid duration: $duration_str" >&2
-  exit 1
-fi
+seconds=$(duration_or_die "$prog" "$duration_str")
 
 # Project dir encoding mirrors Claude Code: cwd with `/` and `.` → `-`.
 project_dir="$HOME/.claude/projects/${PWD//[\/.]/-}"
@@ -104,4 +101,4 @@ else
 fi
 echo "Prompt: $prompt"
 
-exec "$script_dir/schedule-network-task" --gate api.anthropic.com:443 "$seconds" claude --resume "$session_id" -- "$prompt"
+exec "$script_dir/schedule-network-task" --gate "$gate" "$seconds" claude --resume "$session_id" -- "$prompt"
