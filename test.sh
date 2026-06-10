@@ -131,6 +131,32 @@ else
   say "  ok: no octal crash in port range check"
 fi
 
+say
+say "claude-resume-in session auto-resolution (UUID-named .jsonl only):"
+fake_home=$(mktemp -d)
+proj_dir="$fake_home/.claude/projects/${PWD//[\/.]/-}"
+mkdir -p "$proj_dir"
+# Stub claude guards against regression: a bad id slipping through runs the
+# stub (assert_rejects flags the success) instead of launching real claude.
+cat > "$stub_dir/claude" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*"
+EOF
+chmod +x "$stub_dir/claude"
+
+touch "$proj_dir/stray-tool-output.jsonl"
+assert_rejects "non-UUID .jsonl only" "no prior session" \
+  env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go
+
+# Mixed dir: a newer stray file must not shadow the older real session.
+uuid=11111111-1111-1111-1111-111111111111
+touch -t 202601010000 "$proj_dir/$uuid.jsonl"
+touch -t 202601020000 "$proj_dir/stray-tool-output.jsonl"
+out=$(HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go 2>&1) || true
+assert_contains "--resume $uuid" "$out" "newest UUID resumed, newer stray skipped"
+
+rm -rf "$fake_home"
+
 rm -rf "$stub_dir" "$nc_log"
 
 say

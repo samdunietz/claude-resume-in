@@ -74,12 +74,14 @@ fi
 # Project dir encoding mirrors Claude Code: cwd with `/` and `.` → `-`.
 if [[ -z $session_id ]]; then
   project_dir="$HOME/.claude/projects/${PWD//[\/.]/-}"
-  # `|| true` keeps set -e + pipefail from aborting when the dir doesn't
-  # exist or has no .jsonl files — we want to fall through to the friendly
-  # error message below, not die silently.
-  # shellcheck disable=SC2012  # filenames are UUIDs; ls -t is safe and shorter than the find equivalent
-  latest=$(ls -t "$project_dir"/*.jsonl 2>/dev/null | head -1) || true
-  [[ -n $latest ]] && session_id=$(basename "$latest" .jsonl)
+  # Newest UUID-named session wins; skip any stray non-UUID .jsonl another
+  # tool may have dropped — a bad id here would only surface at wake time.
+  # Process substitution keeps set -e quiet when the dir is missing/empty.
+  # shellcheck disable=SC2012  # session filenames are newline-free; ls -t is safe and shorter than the find equivalent
+  while IFS= read -r f; do
+    f=${f##*/}; f=${f%.jsonl}
+    [[ $f =~ $uuid_re ]] && { session_id=$f; break; }
+  done < <(ls -t "$project_dir"/*.jsonl 2>/dev/null)
   if [[ -z $session_id ]]; then
     echo "$prog: no prior session in $(pwd) to continue" >&2
     exit 1
