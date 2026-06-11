@@ -27,6 +27,8 @@ The `claude-*` wrappers source `schedule-network-task` (for `parse_duration`) an
 
 Requires bash, `nc`, and `claude` on `$PATH` (the latter only for the `claude-*` wrappers). macOS 12.3+ as written (uses `nc -G`, `date -r`, and `readlink -f`).
 
+Run `./smoke-test.sh` to verify everything works with your installed Claude Code (makes two cheap haiku calls).
+
 ## Usage
 
 ### `claude-in` — schedule a fresh session
