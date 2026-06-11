@@ -1,5 +1,7 @@
 # claude-resume-in
 
+[![CI](https://github.com/samdunietz/claude-resume-in/actions/workflows/ci.yml/badge.svg)](https://github.com/samdunietz/claude-resume-in/actions/workflows/ci.yml)
+
 Schedule a Claude Code session to start (or resume) after a delay, once your Mac is awake. Useful for waiting for Claude rate-limits to reset.
 
 <img src="images/rate-limit-options.png" alt="Claude Code's /rate-limit-options dialog after hitting the limit" width="600">

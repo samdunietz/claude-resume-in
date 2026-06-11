@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: shellcheck
+        run: |
+          command -v shellcheck >/dev/null || brew install shellcheck
+          shellcheck schedule-network-task claude-in claude-resume-in test.sh
+
+      # The scripts' shebang is /usr/bin/env bash, and test.sh launches them as
+      # child processes — PATH, not the test.sh interpreter, decides which bash
+      # the children get. Each leg pins PATH and asserts the resolution took.
+      - name: test under stock bash 3.2
+        run: |
+          mkdir -p /tmp/bash32
+          ln -sf /bin/bash /tmp/bash32/bash
+          export PATH="/tmp/bash32:$PATH"
+          [[ "$(/usr/bin/env bash -c 'echo "${BASH_VERSINFO[0]}"')" == 3 ]]
+          /bin/bash ./test.sh -v
+
+      - name: test under Homebrew bash
+        run: |
+          brew list bash >/dev/null 2>&1 || brew install bash
+          export PATH="$(brew --prefix)/bin:$PATH"
+          [[ "$(/usr/bin/env bash -c 'echo "${BASH_VERSINFO[0]}"')" -ge 5 ]]
+          "$(brew --prefix)/bin/bash" ./test.sh -v
