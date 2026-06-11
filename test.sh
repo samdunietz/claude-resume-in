@@ -51,6 +51,10 @@ assert_contains() {
   fi
 }
 
+# Argv joined one-per-line; compare via $(…) on both sides so command
+# substitution strips the trailing newline consistently.
+argv() { printf '%s\n' "$@"; }
+
 say "parse_duration:"
 assert_eq 60      "$(parse_duration 60)"          "plain seconds: 60 → 60"
 assert_eq 0       "$(parse_duration 0)"           "plain zero → 0 (caller rejects)"
@@ -119,6 +123,17 @@ exit 0
 EOF
 chmod +x "$stub_dir/nc"
 
+claude_log=$(mktemp)
+# Stub claude logs exact argv one-per-line so quoting fidelity (the -- separator,
+# spaces in prompts) is provable; it also guards against regression: a bad id
+# slipping through runs the stub (assert_rejects flags the success) instead of
+# launching real claude.
+cat > "$stub_dir/claude" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$@" > "$CLAUDE_LOG"
+EOF
+chmod +x "$stub_dir/claude"
+
 # `|| true` so a non-zero exit (or set -e tripping inside) doesn't skip
 # cleanup below — the assertions surface any actual failure.
 out=$(NC_LOG=$nc_log PATH="$stub_dir:$PATH" ./schedule-network-task 1s echo gated 2>&1) || true
@@ -140,43 +155,44 @@ else
 fi
 
 say
+say "claude-in exec-chain argv fidelity (one arg per line via stub):"
+NC_LOG=$nc_log CLAUDE_LOG=$claude_log PATH="$stub_dir:$PATH" ./claude-in 1s "two words" >/dev/null 2>&1 || true
+assert_eq "$(argv -- "two words")" "$(cat "$claude_log")" "spaced prompt arrives as one arg behind --"
+
+NC_LOG=$nc_log CLAUDE_LOG=$claude_log PATH="$stub_dir:$PATH" ./claude-in 1s "-leading-dash" >/dev/null 2>&1 || true
+assert_eq "$(argv -- "-leading-dash")" "$(cat "$claude_log")" "dash-leading prompt survives behind --"
+
+say
 say "claude-resume-in session auto-resolution (UUID-named .jsonl only):"
 fake_home=$(mktemp -d)
 proj_dir="$fake_home/.claude/projects/${PWD//[\/.]/-}"
 mkdir -p "$proj_dir"
-# Stub claude guards against regression: a bad id slipping through runs the
-# stub (assert_rejects flags the success) instead of launching real claude.
-cat > "$stub_dir/claude" <<'EOF'
-#!/usr/bin/env bash
-printf '%s\n' "$*"
-EOF
-chmod +x "$stub_dir/claude"
 
 touch "$proj_dir/stray-tool-output.jsonl"
 assert_rejects "non-UUID .jsonl only" "no prior session" \
-  env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go
+  env HOME="$fake_home" NC_LOG="$nc_log" CLAUDE_LOG="$claude_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go
 assert_rejects "bad duration surfaces before session resolution" "invalid duration" \
-  env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in xyz go
+  env HOME="$fake_home" NC_LOG="$nc_log" CLAUDE_LOG="$claude_log" PATH="$stub_dir:$PATH" ./claude-resume-in xyz go
 
 # Mixed dir: a newer stray file must not shadow the older real session.
 uuid=11111111-1111-1111-1111-111111111111
 touch -t 202601010000 "$proj_dir/$uuid.jsonl"
 touch -t 202601020000 "$proj_dir/stray-tool-output.jsonl"
-out=$(HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go 2>&1) || true
-assert_contains "--resume $uuid" "$out" "newest UUID resumed, newer stray skipped"
+HOME="$fake_home" NC_LOG="$nc_log" CLAUDE_LOG="$claude_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s go >/dev/null 2>&1 || true
+assert_eq "$(argv --resume "$uuid" -- go)" "$(cat "$claude_log")" "newest UUID resumed, newer stray skipped"
 
 # Explicit UUID must exist at scheduling time — a typo'd id would otherwise
 # fail hours later at wake.
 assert_rejects "explicit nonexistent UUID" "session not found" \
-  env HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" \
+  env HOME="$fake_home" NC_LOG="$nc_log" CLAUDE_LOG="$claude_log" PATH="$stub_dir:$PATH" \
   ./claude-resume-in 1s 22222222-2222-2222-2222-222222222222 go
 
-out=$(HOME="$fake_home" NC_LOG="$nc_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s "$uuid" go 2>&1) || true
-assert_contains "--resume $uuid" "$out" "explicit existing UUID accepted"
+HOME="$fake_home" NC_LOG="$nc_log" CLAUDE_LOG="$claude_log" PATH="$stub_dir:$PATH" ./claude-resume-in 1s "$uuid" "Continue this work." >/dev/null 2>&1 || true
+assert_eq "$(argv --resume "$uuid" -- "Continue this work.")" "$(cat "$claude_log")" "explicit existing UUID: exact argv incl. spaced prompt"
 
 rm -rf "$fake_home"
 
-rm -rf "$stub_dir" "$nc_log"
+rm -rf "$stub_dir" "$nc_log" "$claude_log"
 
 say
 say "wait_for_network: survives unreachable target (regression: unbraced var before … tripped set -u):"
@@ -202,6 +218,32 @@ say
 say "wait_until: countdown is tty-only (non-tty stdout stays empty):"
 out=$(wait_until "$(( $(date +%s) + 1 ))")
 assert_eq "" "$out" "no countdown bytes in captured output"
+
+say
+say "wait_until: fake clock (date/sleep overridden inside the capture subshell):"
+# shellcheck disable=SC2329  # date/sleep invoked indirectly by wait_until
+out=$(
+  FAKE_NOW=1000
+  date()  { echo "$FAKE_NOW"; }
+  sleep() { slept+="${slept:+ }$1"; FAKE_NOW=$(( FAKE_NOW + $1 )); }
+  slept=""
+  wait_until 1150
+  echo "slept=[$slept] now=$FAKE_NOW"
+)
+assert_eq "slept=[60 60 30] now=1150" "$out" "150s chunks to 60 60 30, returns at target"
+
+# Suspend catch-up: first sleep jumps the wall clock far past target — the
+# re-anchor against date must exit after that single sleep, no extra chunks.
+# shellcheck disable=SC2329  # date/sleep invoked indirectly by wait_until
+out=$(
+  FAKE_NOW=1000
+  date()  { echo "$FAKE_NOW"; }
+  sleep() { calls=$(( calls + 1 )); FAKE_NOW=$(( FAKE_NOW + 100000 )); }
+  calls=0
+  wait_until 1150
+  echo "calls=$calls now=$FAKE_NOW"
+)
+assert_eq "calls=1 now=101000" "$out" "suspend overshoot exits after one sleep"
 
 say
 if (( fail )); then
