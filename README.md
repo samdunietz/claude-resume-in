@@ -23,7 +23,7 @@ git clone https://github.com/samdunietz/claude-resume-in.git ~/claude-resume-in
 ln -s ~/claude-resume-in/{claude-in,claude-resume-in,schedule-network-task} ~/bin/   # or anywhere on $PATH
 ```
 
-The `claude-*` wrappers source `schedule-network-task` (for `parse_duration`) and exec it as a sibling, so keep all three co-located. Symlinking them together to a `$PATH` directory is fine.
+The `claude-*` wrappers source `schedule-network-task` (for `parse_duration`) and exec it as a sibling, so keep all three co-located. The installation commands above symlink them together to a `$PATH` directory.
 
 Requires bash, `nc`, and `claude` on `$PATH` (the latter only for the `claude-*` wrappers). macOS 12.3+ as written (uses `nc -G`, `date -r`, and `readlink -f`).
 
@@ -59,7 +59,7 @@ claude-resume-in 4h30m 948228a7-c941-4a6f-829a-86f8a5382a3e "Continue."
 claude-resume-in 4h30m "Continue."   # auto-resolve to most recent session
 ```
 
-### `schedule-network-task` — generic delayed exec gated on network reachability
+### `schedule-network-task` — generic delayed execution, gated on network reachability
 
 ```
 schedule-network-task [--gate host:port] <duration> <cmd> [args...]
@@ -79,11 +79,12 @@ Useful instead of `cron` when the machine may be asleep at the scheduled time (s
 
 ## How it works
 
-- **Wall-clock-anchored sleep.** `schedule-network-task` sleeps in 60-second chunks, re-anchoring against `date +%s` each iteration. macOS's `sleep(1)` doesn't advance through system suspend, so a single long sleep would extend wake-up by the suspend duration. The bounded chunks sidestep it: `date +%s` (wall clock) does advance through suspend, so after wake the loop catches up within ~60s of the wall-clock target. Thus, `claude-in 4h30m "…"` will fire within a minute of 4h30m after scheduling — or, if your Mac is still asleep at that point, within a minute of when it next wakes.
+- **Wall-clock-anchored sleep.** macOS's `sleep(1)` doesn't advance through system suspend, so a naive implementation would wrongly delay the timer while your Mac was asleep. Instead, `schedule-network-task` sleeps in 60-second chunks, checking the wall clock against the target Unix epoch time each iteration. Thus, even if your computer sleeps in the interim, `claude-in 4h30m "…"` will fire within a minute of 4h30m after scheduling — or, if your Mac is still asleep at that point, within a minute of when it next wakes.
 - **Network wait before exec.** After wake, wifi may not be reconnected yet. `schedule-network-task` waits to exec its command until it successfully reaches the `--gate` target (or `1.1.1.1:443` by default). The `claude-*` wrappers pass `--gate api.anthropic.com:443`. The TCP poll has a 3s timeout via `nc -G`.
 - **Eager session resolution (`claude-resume-in` only).** When the session ID is omitted, `claude-resume-in` captures the most-recent session UUID from the working directory at scheduling time, not wake time. A session started during the sleep window can't replace the one you meant to resume.
 
 ## Notes
 
 - Run inside `tmux` if you're over SSH or want to close the terminal window.
+- A computer restart kills the pending timer (even inside tmux); reschedule after reboot.
 - Indefinite network outage at wake time will loop forever waiting for connectivity.
